@@ -3,8 +3,11 @@ using Api.Endpoints;
 using Api.Infrastructure;
 using Api.Validation;
 using Core.Abstractions;
-using Core.Storage;
 using FluentValidation;
+using Infrastructure;
+using Infrastructure.Persistence;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -14,7 +17,30 @@ builder.Services.AddProblemDetails();
 builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = false);
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 
-builder.Services.AddSingleton<ICatalogStore>(_ => new InMemoryCatalogStore());
+builder.Services.AddDbContext<AppDbContext>((sp, o) =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    var env = sp.GetRequiredService<IHostEnvironment>();
+
+    var raw = config.GetConnectionString("AppDb") ?? "Data Source=data/app.db";
+    var csb = new SqliteConnectionStringBuilder(raw);
+    if (!string.Equals(csb.DataSource, ":memory:", StringComparison.OrdinalIgnoreCase))
+    {
+        var fullPath = Path.IsPathRooted(csb.DataSource)
+            ? csb.DataSource
+            : Path.Combine(env.ContentRootPath, csb.DataSource);
+
+        var directory = Path.GetDirectoryName(fullPath);
+        if (!string.IsNullOrWhiteSpace(directory))
+            Directory.CreateDirectory(directory);
+
+        csb.DataSource = fullPath;
+    }
+
+    o.UseSqlite(csb.ConnectionString);
+});
+
+builder.Services.AddScoped<ICatalogStore, EfCatalogStore>();
 builder.Services.AddSingleton<IValidator<SaveProductRequest>, SaveProductRequestValidator>();
 
 var app = builder.Build();
@@ -24,6 +50,9 @@ app.UseStatusCodePages();
 
 if (app.Environment.IsDevelopment())
 {
+    using var scope = app.Services.CreateScope();
+    scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
+
     app.MapOpenApi();
     app.MapScalarApiReference();
 }
@@ -33,4 +62,3 @@ app.MapProducts();
 
 app.Run();
 
-public partial class Program { }

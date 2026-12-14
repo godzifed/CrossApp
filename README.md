@@ -144,3 +144,14 @@ dotnet run --project src/Cli
 
 ```bash
 dotnet run --project src/Api --urls http://localhost:5080
+
+
+## Лабораторна робота №11: EF Core + SQLite (міграції, зв'язок 1:N)
+
+### Конфігурація бази даних
+Рядок підключення задається в `src/Api/appsettings.json` (або через змінну середовища `ConnectionStrings__AppDb`):
+
+```json
+"ConnectionStrings": {
+  "AppDb": "Data Source=data/app.db"
+}

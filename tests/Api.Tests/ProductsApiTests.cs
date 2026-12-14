@@ -2,16 +2,53 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Api.Contracts;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 
 namespace Api.Tests;
 
 public sealed class ProductsApiTests
 {
+    private sealed class IsolatedApiFactory : WebApplicationFactory<Program>
+    {
+        private readonly string _dbPath = Path.Combine(
+            Path.GetTempPath(),
+            $"crossapp-test-{Guid.NewGuid():N}.db");
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment("Development");
+            builder.ConfigureAppConfiguration((_, config) =>
+            {
+                config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:AppDb"] = $"Data Source={_dbPath};Pooling=False"
+                });
+            });
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            await base.DisposeAsync();
+            TryDelete(_dbPath);
+            TryDelete(_dbPath + "-wal");
+            TryDelete(_dbPath + "-shm");
+        }
+
+        private static void TryDelete(string path)
+        {
+            if (File.Exists(path))
+            {
+                try { File.Delete(path); } catch { /* ignore cleanup races */ }
+            }
+        }
+    }
+
     [Fact]
     public async Task Post_CreatesProduct_And_GetByLocation_Returns200()
     {
-        await using var factory = new WebApplicationFactory<Program>();
+        await using var factory = new IsolatedApiFactory();
         using var client = factory.CreateClient();
 
         var request = new SaveProductRequest("A-100", "Цемент М400", "мішок", 40);
@@ -35,7 +72,7 @@ public sealed class ProductsApiTests
     [Fact]
     public async Task Post_InvalidPayload_Returns400_WithValidationErrors()
     {
-        await using var factory = new WebApplicationFactory<Program>();
+        await using var factory = new IsolatedApiFactory();
         using var client = factory.CreateClient();
 
         var invalid = new SaveProductRequest("", "X", "", -1);
@@ -54,7 +91,7 @@ public sealed class ProductsApiTests
     [Fact]
     public async Task Post_DuplicateSku_Returns409Conflict_WithoutExceptionDetails()
     {
-        await using var factory = new WebApplicationFactory<Program>();
+        await using var factory = new IsolatedApiFactory();
         using var client = factory.CreateClient();
 
         var request = new SaveProductRequest("DUP-1", "Гвинт М6", "шт", 10);
@@ -72,7 +109,7 @@ public sealed class ProductsApiTests
     [Fact]
     public async Task Get_WithPaginationAndSearch_ReturnsPagedResult()
     {
-        await using var factory = new WebApplicationFactory<Program>();
+        await using var factory = new IsolatedApiFactory();
         using var client = factory.CreateClient();
 
         await client.PostAsJsonAsync("/api/products", new SaveProductRequest("C-01", "Кабель ВВГ", "м", 50));
@@ -92,7 +129,7 @@ public sealed class ProductsApiTests
     [Fact]
     public async Task Put_ThenDelete_ThenGet_Returns404()
     {
-        await using var factory = new WebApplicationFactory<Program>();
+        await using var factory = new IsolatedApiFactory();
         using var client = factory.CreateClient();
 
         var created = await (await client.PostAsJsonAsync(
