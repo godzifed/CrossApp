@@ -155,3 +155,28 @@ dotnet run --project src/Api --urls http://localhost:5080
 "ConnectionStrings": {
   "AppDb": "Data Source=data/app.db"
 }
+
+## Лабораторна робота №12: Blazor-клієнт до власного API
+
+### Архітектура та режим рендерингу
+Вебклієнт реалізовано в проєкті `src/Web` на базі **Blazor Web App у режимі Interactive Server** (`@rendermode InteractiveServer`).
+* Увесь C#-код компонентів і `ProductsApiClient` виконується на сервері `Web`, а браузер отримує оновлення DOM через SignalR-з'єднання.
+* `src/Web` **не посилається** на `src/Infrastructure` чи `src/Core` і не має доступу до SQLite — уся взаємодія відбувається через HTTP-контракт API.
+* Спільні DTO (`ProductDto`, `SaveProductRequest`, `PagedResult<T>`) винесено в окремий проєкт `src/Contracts`, на який посилаються `src/Api` та `src/Web`.
+* У `src/Api` налаштовано CORS-політику (`Cors:WebOrigin`), щоб API міг обслуговувати не лише server-to-server виклики Interactive Server, а й браузерні клієнти на кшталт Blazor WebAssembly.
+
+### Конфігурація та порти
+* **API (`src/Api/appsettings.json`):** порт `5080`, ключ `"Cors": { "WebOrigin": "http://localhost:5090" }`
+* **Web (`src/Web/appsettings.json`):** порт `5090`, ключ `"Api": { "BaseUrl": "http://localhost:5080" }`
+
+### Запуск (два окремі термінали)
+**Термінал 1 — запуск API:**
+```powershell
+dotnet run --project src/Api --urls http://localhost:5080
+
+**Термінал 2 — запуск Blazor Web UI:
+
+```PowerShell
+dotnet run --project src/Web --urls http://localhost:5090
+
+Після запуску відкрийте http://localhost:5090/products (інтерактивна документація API доступна за http://localhost:5080/scalar/v1).

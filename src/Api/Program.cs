@@ -1,4 +1,4 @@
-using Api.Contracts;
+using Contracts;
 using Api.Endpoints;
 using Api.Infrastructure;
 using Api.Validation;
@@ -43,6 +43,12 @@ builder.Services.AddDbContext<AppDbContext>((sp, o) =>
 builder.Services.AddScoped<ICatalogStore, EfCatalogStore>();
 builder.Services.AddSingleton<IValidator<SaveProductRequest>, SaveProductRequestValidator>();
 
+var webOrigin = builder.Configuration["Cors:WebOrigin"] ?? "http://localhost:5090";
+builder.Services.AddCors(o => o.AddPolicy("web", p =>
+    p.WithOrigins(webOrigin)
+     .AllowAnyHeader()
+     .AllowAnyMethod()));
+
 var app = builder.Build();
 
 app.UseExceptionHandler();
@@ -57,6 +63,7 @@ if (app.Environment.IsDevelopment())
     app.MapScalarApiReference();
 }
 
+app.UseCors("web");
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapProducts();
 

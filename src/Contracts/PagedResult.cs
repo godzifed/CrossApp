@@ -1,3 +1,3 @@
-namespace Api.Contracts;
+namespace Contracts;
 
 public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Total);

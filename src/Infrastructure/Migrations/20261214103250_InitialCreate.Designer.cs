@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Infrastructure.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261213221504_InitialCreate")]
+    [Migration("20261214103250_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />

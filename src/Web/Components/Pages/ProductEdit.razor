@@ -1,0 +1,201 @@
+@page "/products/new"
+@page "/products/{Id}"
+@rendermode InteractiveServer
+@implements IDisposable
+@using Web.Contracts
+@using Web.Services
+@inject ProductsApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>@(IsEdit ? "Редагування товару" : "Новий товар")</PageTitle>
+
+<h1 class="mb-3">@(IsEdit ? "Редагування товару" : "Новий товар")</h1>
+
+@if (loading)
+{
+    <p><em>Завантаження...</em></p>
+}
+else if (notFoundMessage is not null)
+{
+    <div class="alert alert-warning" role="alert">@notFoundMessage</div>
+    <a class="btn btn-secondary" href="/products">Повернутися до списку</a>
+}
+else
+{
+    @if (serverMessage is not null)
+    {
+        <div class="alert alert-danger" role="alert">
+            <div><strong>@serverMessage</strong></div>
+            @if (serverErrors is { Count: > 0 })
+            {
+                <ul class="mb-0 mt-1">
+                    @foreach (var entry in serverErrors)
+                    {
+                        foreach (var msg in entry.Value)
+                        {
+                            <li><strong>@entry.Key:</strong> @msg</li>
+                        }
+                    }
+                </ul>
+            }
+        </div>
+    }
+
+    <EditForm EditContext="editContext" OnValidSubmit="SaveAsync" FormName="ProductForm">
+        <DataAnnotationsValidator />
+
+        <div class="mb-3">
+            <label class="form-label" for="sku">Артикул (SKU)</label>
+            <InputText id="sku" class="form-control" @bind-Value="model.Sku" />
+            <ValidationMessage For="() => model.Sku" class="text-danger small" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="name">Назва</label>
+            <InputText id="name" class="form-control" @bind-Value="model.Name" />
+            <ValidationMessage For="() => model.Name" class="text-danger small" />
+        </div>
+
+        <div class="row">
+            <div class="col-md-6 mb-3">
+                <label class="form-label" for="unit">Одиниця виміру</label>
+                <InputText id="unit" class="form-control" @bind-Value="model.Unit" />
+                <ValidationMessage For="() => model.Unit" class="text-danger small" />
+            </div>
+
+            <div class="col-md-6 mb-3">
+                <label class="form-label" for="quantity">Кількість</label>
+                <InputNumber id="quantity" class="form-control" @bind-Value="model.Quantity" />
+                <ValidationMessage For="() => model.Quantity" class="text-danger small" />
+            </div>
+        </div>
+
+        <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-primary" disabled="@saving">
+                @(saving ? "Збереження..." : "Зберегти")
+            </button>
+            <a class="btn btn-outline-secondary" href="/products">Скасувати</a>
+        </div>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public string? Id { get; set; }
+
+    private bool IsEdit => !string.IsNullOrWhiteSpace(Id);
+
+    private ProductModel model = new();
+    private EditContext editContext = null!;
+    private ValidationMessageStore messageStore = null!;
+
+    private bool loading;
+    private bool saving;
+    private string? notFoundMessage;
+    private string? serverMessage;
+    private Dictionary<string, string[]>? serverErrors;
+
+    private CancellationTokenSource? _loadCts;
+    private readonly CancellationTokenSource _disposeCts = new();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loadCts?.Cancel();
+        _loadCts?.Dispose();
+        _loadCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+        var ct = _loadCts.Token;
+
+        serverMessage = null;
+        serverErrors = null;
+        notFoundMessage = null;
+
+        if (!IsEdit)
+        {
+            ResetEditContext(new ProductModel());
+            return;
+        }
+
+        loading = true;
+        try
+        {
+            var result = await Api.FindAsync(Id!, ct);
+            if (!result.Ok || result.Value is null)
+            {
+                notFoundMessage = result.Message ?? "Запис не знайдено.";
+                ResetEditContext(new ProductModel());
+                return;
+            }
+
+            ResetEditContext(ProductModel.FromDto(result.Value));
+        }
+        catch (OperationCanceledException)
+        {
+            // Запит скасовано через перехід на іншу сторінку або зміну параметра Id
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void ResetEditContext(ProductModel nextModel)
+    {
+        model = nextModel;
+        editContext = new EditContext(model);
+        messageStore = new ValidationMessageStore(editContext);
+        editContext.OnFieldChanged += (_, e) =>
+        {
+            messageStore.Clear(e.FieldIdentifier);
+            editContext.NotifyValidationStateChanged();
+        };
+    }
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        serverMessage = null;
+        serverErrors = null;
+        messageStore.Clear();
+
+        try
+        {
+            var payload = model.ToRequest();
+            var result = IsEdit
+                ? await Api.UpdateAsync(model.Id, payload, _disposeCts.Token)
+                : await Api.CreateAsync(payload, _disposeCts.Token);
+
+            if (result.Ok)
+            {
+                Navigation.NavigateTo("/products");
+                return;
+            }
+
+            serverMessage = result.Message ?? "Не вдалося зберегти запис.";
+            serverErrors = result.Errors;
+
+            if (result.Errors is not null)
+            {
+                foreach (var (field, messages) in result.Errors)
+                {
+                    messageStore.Add(editContext.Field(field), messages);
+                }
+                editContext.NotifyValidationStateChanged();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Компонент закрито під час збереження
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _loadCts?.Cancel();
+        _loadCts?.Dispose();
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}
